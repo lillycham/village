@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>village</title>
+<style>
+  :root {
+    --bg: #fafaf7; --fg: #1d1d1b; --mut: #6b6b66; --card: #fff; --line: #e3e2dc;
+    --acc: #3b5bdb; --warn: #c92a2a; --world: #f4efe1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --fg: #ecebe6; --mut: #9a998f; --card: #1f1f1d; --line: #323230;
+      --acc: #8ea2ff; --warn: #ff8787; --world: #2a2820;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--bg);
+           border-bottom: 1px solid var(--line); padding: 10px 16px;
+           display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  header h1 { font-size: 16px; margin: 0; }
+  .stat { color: var(--mut); font-variant-numeric: tabular-nums; }
+  button, .tab { font: inherit; color: inherit; background: var(--card);
+                 border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+  .tab[aria-selected="true"] { border-color: var(--acc); color: var(--acc); }
+  nav { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
+  .goal, .warn { padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; }
+  .goal { background: var(--world); }
+  .warn { border: 1px solid var(--warn); color: var(--warn); }
+  .post { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+          padding: 8px 12px; margin-bottom: 8px; }
+  .post.world { background: var(--world); }
+  .post .meta { color: var(--mut); font-size: 13px; }
+  .post .who { font-weight: 600; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .card h3 { margin: 0 0 4px; font-size: 15px; }
+  .card p { margin: 4px 0; font-size: 13px; }
+  .mem { font: 12px/1.4 ui-monospace, Menlo, monospace; background: var(--bg);
+         border-radius: 4px; padding: 6px; white-space: pre-wrap; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+  .chart h4 { margin: 0 0 2px; font-size: 13px; }
+  .chart svg { width: 100%; height: 84px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+  .legend { font-size: 12px; color: var(--mut); }
+  .ev { font: 12px/1.45 ui-monospace, Menlo, monospace; border-bottom: 1px solid var(--line); padding: 3px 0; }
+  .ev.invalid, .ev.error { color: var(--warn); }
+  .ev .k { color: var(--mut); }
+  svg text { fill: var(--fg); font-size: 11px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>village</h1>
+  <span class="stat" id="round"></span>
+  <span class="stat" id="speed"></span>
+  <button id="pause"></button>
+  <nav role="tablist" id="tabs"></nav>
+</header>
+<main>
+  <div id="problem" class="warn" hidden></div>
+  <div id="goal" class="goal"></div>
+  <div id="err" class="warn" hidden>Cannot reach the server.</div>
+  <section id="timeline"></section>
+  <section id="agents" hidden></section>
+  <section id="graph" hidden></section>
+  <section id="metrics" hidden></section>
+  <section id="log" hidden></section>
+  <section id="list" hidden></section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const hue = h => { let x = 0; for (const c of h) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
+const color = h => h === "world" ? "var(--mut)" : `hsl(${hue(h)} 60% 52%)`;
+const dot = h => `<span class="dot" style="background:${color(h)}"></span>`;
+const get = async p => { const r = await fetch(p); if (!r.ok) throw new Error(p); return r.json(); };
+const fmt = (v, d = 2) => v == null ? "–" : v.toFixed(d);
+
+const BASE_TABS = ["timeline", "agents", "graph", "metrics", "log"];
+let TABS = BASE_TABS;  // the "list" tab appears when the village has a shared list
+let tab = [...BASE_TABS, "list"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "timeline";
+let st = {}, events = [], lastEvent = 0;
+
+function showTabs() {
+  $("#tabs").innerHTML = TABS.map(t =>
+    `<button class="tab" role="tab" aria-selected="${t === tab}" data-t="${t}">${t}</button>`).join("");
+  for (const t of TABS) $("#" + t).hidden = t !== tab;
+}
+$("#tabs").onclick = e => {
+  const t = e.target.dataset.t;
+  if (t) { tab = t; location.hash = t; showTabs(); poll(true); }
+};
+$("#pause").onclick = async () => {
+  st = await (await fetch("/api/control", {method: "POST", body: JSON.stringify({paused: !st.paused})})).json();
+  renderHead();
+};
+
+function renderHead() {
+  const want = st.config && st.config.consensus ? [...BASE_TABS, "list"] : BASE_TABS;
+  if (want.length !== TABS.length) { TABS = want; if (!TABS.includes(tab)) tab = "timeline"; showTabs(); }
+  $("#round").textContent = `round ${st.round} · step ${st.step} · ${st.agents} agents · ${st.posts} posts`;
+  $("#speed").textContent = st.last_ms != null ? `last turn ${(st.last_ms / 1000).toFixed(1)}s` : "";
+  $("#pause").textContent = st.paused ? "resume" : "pause";
+  $("#goal").textContent = "Village goal: " + (st.world_goal || "");
+  const bad = st.problem && JSON.parse(st.problem).reason;
+  $("#problem").hidden = !bad;
+  if (bad) $("#problem").textContent = "Paused: " + bad;
+}
+
+function renderTimeline(posts) {
+  $("#timeline").innerHTML = posts.map(p => `
+    <div class="post ${p.author === 0 ? "world" : ""}">
+      <div class="meta">${dot(p.handle)}<span class="who">@${esc(p.handle)}</span> #${p.id} · round ${p.round}
+        ${p.parent ? ` · replying to #${p.parent} @${esc(p.parent_handle)}` : ""}
+        ${p.likes ? ` · ♥ ${p.likes}` : ""}</div>
+      <div>${esc(p.text)}</div>
+    </div>`).join("") || "<p class='stat'>Nothing yet.</p>";
+}
+
+function renderAgents(list) {
+  $("#agents").innerHTML = `<div class="grid">${list.map(a => `
+    <div class="card">
+      <h3>${dot(a.handle)}@${esc(a.handle)} <span class="stat">id ${a.id}</span></h3>
+      <p class="stat">${a.posts} posts · ${a.followers} followers · following ${a.following} · ${a.acts} turns</p>
+      <p>${esc(a.persona)}</p>
+      <p><b>Goal:</b> ${esc(a.goal)}</p>
+      <div class="mem">${esc(a.memory) || "(no memory yet)"}</div>
+    </div>`).join("")}</div>`;
+}
+
+function renderGraph(g) {
+  const W = 640, H = 520, cx = W / 2, cy = H / 2, R = 210, n = g.nodes.length || 1;
+  const pos = {};
+  g.nodes.forEach((a, i) => {
+    const t = 2 * Math.PI * i / n - Math.PI / 2;
+    pos[a.id] = [cx + R * Math.cos(t), cy + R * Math.sin(t)];
+  });
+  const line = (s, d, cls, w, op) => pos[s] && pos[d]
+    ? `<line x1="${pos[s][0]}" y1="${pos[s][1]}" x2="${pos[d][0]}" y2="${pos[d][1]}" stroke="${cls}" stroke-width="${w}" opacity="${op}"/>` : "";
+  const byId = Object.fromEntries(g.nodes.map(a => [a.id, a]));
+  $("#graph").innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:640px;background:var(--card);border:1px solid var(--line);border-radius:8px">
+    ${g.follows.map(([s, d]) => line(s, d, "var(--mut)", 1, 0.35)).join("")}
+    ${g.replies.map(([s, d, c]) => line(s, d, "var(--acc)", Math.min(1 + c, 6), 0.6)).join("")}
+    ${g.nodes.map(a => `<g><circle cx="${pos[a.id][0]}" cy="${pos[a.id][1]}" r="${6 + 2 * a.followers}"
+        fill="${color(a.handle)}"><title>@${esc(a.handle)} · ${a.followers} followers</title></circle>
+        <text x="${pos[a.id][0]}" y="${pos[a.id][1] - 10 - 2 * a.followers}" text-anchor="middle">${esc(a.handle)}</text></g>`).join("")}
+  </svg>
+  <p class="legend">Grey: follows. Blue: replies, thicker for more. Node size: followers.</p>`;
+}
+
+function chart(title, series, o = {}) {
+  const W = 300, H = 84, P = 5, rows = metrics;
+  const vals = series.flatMap(s => rows.map(r => r[s.key])).filter(v => v != null);
+  const lo = o.min ?? Math.min(0, ...vals), hi = o.max ?? Math.max(0.0001, ...vals);
+  const x = i => P + (rows.length < 2 ? 0 : (W - 2 * P) * i / (rows.length - 1));
+  const y = v => H - P - (H - 2 * P) * (v - lo) / ((hi - lo) || 1);
+  const paths = series.map(s => {
+    const pts = rows.map((r, i) => r[s.key] == null ? null : `${x(i)},${y(r[s.key])}`).filter(Boolean);
+    return pts.length ? `<polyline fill="none" stroke="${s.c}" stroke-width="1.6" points="${pts.join(" ")}"/>` : "";
+  }).join("");
+  const last = rows[rows.length - 1] || {};
+  const legend = series.map(s => `<span style="color:${s.c}">●</span> ${s.label} ${fmt(last[s.key])}`).join(" &nbsp; ");
+  return `<div class="chart"><h4>${title}</h4><svg viewBox="0 0 ${W} ${H}">${paths}</svg><div class="legend">${legend}</div></div>`;
+}
+let metrics = [];
+function renderMetrics() {
+  const A = "var(--acc)", B = "#e8590c", C = "#2f9e44";
+  $("#metrics").innerHTML = `<div class="charts">
+    ${chart("Topic concentration (posts sharing one word)", [{key: "top_term_share", label: `“${(metrics[metrics.length - 1] || {}).top_term ?? "–"}”`, c: C}], {min: 0, max: 1})}
+    ${chart("Distinct-2 (variety of phrasing)", [{key: "distinct2", label: "distinct-2", c: A}, {key: "distinct1", label: "distinct-1", c: B}], {min: 0, max: 1})}
+    ${chart("Similarity of posts", [{key: "cross_sim", label: "between agents", c: A}, {key: "within_sim", label: "same agent", c: B}], {min: 0})}
+    ${chart("Concentration (Gini)", [{key: "follow_gini", label: "followers", c: A}, {key: "reply_gini", label: "replies", c: B}, {key: "like_gini", label: "likes", c: C}], {min: 0, max: 1})}
+    ${chart("Follow reciprocity", [{key: "reciprocity", label: "mutual", c: A}], {min: 0, max: 1})}
+    ${chart("Failed turns", [{key: "invalid_rate", label: "invalid + errors", c: B}], {min: 0, max: 1})}
+    ${chart("Memory size (chars)", [{key: "mem_chars", label: "mean", c: A}], {min: 0})}
+    ${chart("Prompt tokens", [{key: "avg_prompt_tokens", label: "mean", c: A}], {min: 0})}
+    ${chart("Seconds per turn", [{key: "avg_s", label: "mean", c: A}], {min: 0})}
+    ${st.config && st.config.consensus ? chart("Shared list", [{key: "agreed", label: "agreed", c: C}, {key: "proposals", label: "proposed", c: A}], {min: 0}) : ""}
+  </div>
+  ${spreadHtml()}
+  <p class="legend">When distinct-2 falls and "between agents" climbs towards "same agent", the personas have washed out.</p>`;
+}
+
+function renderList(d) {
+  const items = d.items.slice().sort((a, b) => b.endorsers.length - a.endorsers.length || b.id - a.id);
+  $("#list").innerHTML =
+    `<p class="legend">An item is agreed at ${d.quorum} endorsements. The list is done at ${d.size} agreed items.` +
+    `${d.done != null ? ` <b>Done at round ${d.done}.</b>` : ""}</p>` +
+    (items.map(i => `<div class="post ${i.agreed ? "world" : ""}"><b>item ${i.id}</b> ${i.agreed ? "✓ agreed" : ""} “${esc(i.text)}”
+      <div class="meta">proposed by @${esc(i.handle)}, round ${i.round} · ${i.endorsers.length} endorsed: ${i.endorsers.map(h => "@" + esc(h)).join(", ")}</div></div>`).join("")
+      || "<p class='stat'>Nothing proposed yet.</p>");
+}
+
+function spreadHtml() {
+  const sp = (metrics[metrics.length - 1] || {}).spread || [];
+  if (!sp.length) return `<p class="legend">No quoted phrase is used by 3 or more agents yet.</p>`;
+  return `<h4>Phrases used by 3 or more agents</h4>` + sp.map(s => `<div class="post"><b>“${esc(s.phrase)}”</b>
+    ${s.agents} agents, ${s.posts} posts, in ${s.in_memory} memories. First by @${esc(s.first_by)}, round ${s.first_round}.</div>`).join("");
+}
+
+function evLine(e) {
+  const p = e.payload, who = e.handle ? "@" + e.handle : "";
+  let body = "";
+  if (e.kind === "act") body = `${p.action}${p.target ? " " + p.target : ""} ${p.text ? "“" + p.text + "”" : ""} — ${p.thought} (${p.ms}ms, ${p.prompt_tokens} tok)`;
+  else if (e.kind === "invalid") body = `${p.error} — ${p.raw}`;
+  else if (e.kind === "memory") body = `${p.fallback ? "(fallback) " : ""}${p.text}`;
+  else if (e.kind === "bulletin") body = p.text;
+  else if (e.kind === "consensus") body = "the list is agreed: " + p.items.join("; ");
+  else body = JSON.stringify(p);
+  return `<div class="ev ${e.kind}"><span class="k">${e.step} ${e.kind}</span> ${dot(e.handle || "world")}${esc(who)} ${esc(body)}</div>`;
+}
+async function pollLog() {
+  const fresh = await get(lastEvent ? `/api/events?after=${lastEvent}` : "/api/events?limit=150");
+  if (fresh.length) { events = events.concat(fresh).slice(-400); lastEvent = events[events.length - 1].id; }
+  $("#log").innerHTML = events.slice().reverse().map(evLine).join("");
+}
+
+async function poll(once) {
+  clearTimeout(poll.t);
+  try {
+    st = await get("/api/state"); renderHead();
+    if (tab === "timeline") renderTimeline(await get("/api/feed?limit=80"));
+    if (tab === "agents") renderAgents(await get("/api/agents"));
+    if (tab === "graph") renderGraph(await get("/api/graph"));
+    if (tab === "metrics") {
+      metrics = (await get("/api/metrics")).map(r => ({...r, avg_s: r.avg_ms != null ? r.avg_ms / 1000 : null}));
+      renderMetrics();
+    }
+    if (tab === "log") await pollLog();
+    if (tab === "list") renderList(await get("/api/list"));
+    $("#err").hidden = true;
+  } catch (e) { $("#err").hidden = false; }
+  poll.t = setTimeout(poll, 1500);
+}
+showTabs(); poll();
+</script>
+</body>
+</html>

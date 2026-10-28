@@ -1,0 +1,100 @@
+"""SQLite store. The scheduler writes, the web server reads, and WAL lets both run at once.
+
+Agent 0 is `world`: it posts the bulletins. Real agents have ids from 1.
+"""
+import json
+import sqlite3
+import time
+
+SCHEMA = """
+create table if not exists kv(key text primary key, value text not null);
+
+create table if not exists agents(
+  id integer primary key,
+  handle text unique not null,
+  persona text not null,
+  goal text not null,
+  memory text not null default '',
+  mem_step integer not null default 0,
+  acts integer not null default 0,
+  acts_at_mem integer not null default 0
+);
+
+create table if not exists posts(
+  id integer primary key autoincrement,
+  step integer not null,
+  round integer not null,
+  author integer not null,
+  parent integer,
+  text text not null
+);
+create index if not exists posts_author on posts(author);
+create index if not exists posts_parent on posts(parent);
+
+create table if not exists follows(
+  src integer not null, dst integer not null, step integer not null,
+  primary key(src, dst)
+);
+
+create table if not exists likes(
+  agent integer not null, post integer not null, step integer not null,
+  primary key(agent, post)
+);
+
+create table if not exists events(
+  id integer primary key autoincrement,
+  ts real not null,
+  step integer not null,
+  round integer not null,
+  agent integer,
+  kind text not null,
+  payload text not null
+);
+create index if not exists events_agent on events(agent, kind);
+
+create table if not exists metrics(round integer primary key, payload text not null);
+
+create table if not exists proposals(
+  id integer primary key autoincrement,
+  step integer not null,
+  round integer not null,
+  author integer not null,
+  text text not null
+);
+
+create table if not exists endorsements(
+  agent integer not null, proposal integer not null, step integer not null,
+  primary key(agent, proposal)
+);
+"""
+
+
+def connect(path):
+    db = sqlite3.connect(path, timeout=30, check_same_thread=False)
+    db.row_factory = sqlite3.Row
+    db.execute("pragma journal_mode=wal")
+    db.executescript(SCHEMA)
+    return db
+
+
+def kv_get(db, key, default=None):
+    row = db.execute("select value from kv where key=?", (key,)).fetchone()
+    return json.loads(row["value"]) if row else default
+
+
+def kv_set(db, key, value):
+    db.execute(
+        "insert into kv(key, value) values(?, ?) "
+        "on conflict(key) do update set value=excluded.value",
+        (key, json.dumps(value)),
+    )
+    db.commit()
+
+
+def log_event(db, step, rnd, agent, kind, payload):
+    cur = db.execute(
+        "insert into events(ts, step, round, agent, kind, payload) values(?,?,?,?,?,?)",
+        (time.time(), step, rnd, agent, kind, json.dumps(payload)),
+    )
+    db.commit()
+    return cur.lastrowid

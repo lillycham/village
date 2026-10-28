@@ -1,0 +1,13 @@
+# Village databases: results, not source. data/README.md says what each one holds.
+*.db
+*.db-wal
+*.db-shm
+
+# Python
+__pycache__/
+*.pyc
+
+# Nix build links and direnv
+result
+result-*
+.direnv/
