@@ -264,7 +264,12 @@ def run_election(db, rnd):
                   f"Round {rnd} election: nobody stood, so the council stays as it is."})
         return
     order = sorted(candidates, key=lambda a: (-tally[a], random.Random(f"{e}:{a}").random()))
-    winners = order[: r["council_size"]]
+    winners = [a for a in order[: r["council_size"]] if tally[a] > 0]  # a seat needs at least one vote
+    if not winners:
+        kv_set(db, "next_election", e + r["term_length"])
+        log_event(db, step, rnd, None, "polity", {"type": "election", "winners": [], "summary":
+                  f"Round {rnd} election: candidates stood but nobody got a vote, so the council stays as it is."})
+        return
     previous = set(members(db))
     for agent in citizens(db):
         if agent in winners:

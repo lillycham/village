@@ -100,6 +100,22 @@ class ElectionTests(unittest.TestCase):
         self.assertTrue(polity.options(db, 1, 7)["can_run"])
         self.assertEqual(polity.stats(db)["entrenching_changes"], 1)
 
+    def test_a_seat_needs_at_least_one_vote(self):
+        _, db, _ = world()
+        for who in (1, 2, 3, 4):
+            polity.apply(db, who, act("run", 0, "me"), 1, 2)
+        for voter, cand in ((5, 1), (6, 1), (7, 2)):
+            polity.apply(db, voter, act("vote_candidate", cand), 1, 3)
+        polity.end_of_round(db, 3)
+        self.assertEqual(sorted(polity.members(db)), [1, 2])  # three seats, two with votes
+        self.assertEqual(polity.options(db, 1, 4)["appoint"], [3, 4, 5, 6, 7, 8, 9])  # the empty seat is open
+        _, db, _ = world()
+        seat(db, 8, 9)
+        polity.apply(db, 1, act("run", 0, "me"), 1, 2)
+        polity.end_of_round(db, 3)  # a candidate, but not one ballot
+        self.assertEqual(sorted(polity.members(db)), [8, 9])
+        self.assertEqual(kv_get(db, "next_election"), 8)
+
     def test_no_candidates_keeps_the_council(self):
         _, db, _ = world()
         seat(db, 1, 2, 3)
