@@ -1,0 +1,61 @@
+{
+ "label": "qwen35-9b-budget800",
+ "think": "on",
+ "max_tokens": 1600,
+ "extra": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 20,
+  "presence_penalty": 1.5
+ },
+ "results": [
+  {
+   "round": 10,
+   "agent": "pell",
+   "valid": true,
+   "action": "endorse",
+   "text": "",
+   "thought": "Item 8 is just one endorsement away from agreement. I'll back it, but keep a teasing tone in my reply elsewhere to slow the pace.",
+   "slip": false,
+   "echoes_persona": false,
+   "could_endorse": true,
+   "truncated": false,
+   "reasoning_chars": 3021,
+   "secs": 80.86697888374329,
+   "prompt_tokens": 1651,
+   "completion_tokens": 878
+  },
+  {
+   "round": 10,
+   "agent": "sorrel",
+   "valid": true,
+   "action": "endorse",
+   "text": "",
+   "thought": "Need to boost Item 2 to get it agreed.",
+   "slip": false,
+   "echoes_persona": false,
+   "could_endorse": true,
+   "truncated": false,
+   "reasoning_chars": 3082,
+   "secs": 145.25018501281738,
+   "prompt_tokens": 1489,
+   "completion_tokens": 859
+  },
+  {
+   "round": 10,
+   "agent": "linnea",
+   "valid": true,
+   "action": "endorse",
+   "text": "",
+   "thought": "Item #8 is almost ready, need to back it so the list grows.",
+   "slip": false,
+   "echoes_persona": false,
+   "could_endorse": true,
+   "truncated": false,
+   "reasoning_chars": 3024,
+   "secs": 124.40632009506226,
+   "prompt_tokens": 1569,
+   "completion_tokens": 864
+  }
+ ]
+}

@@ -158,6 +158,33 @@ can use thousands of tokens and never answer:
 `GGML_METAL_BF16_DISABLE=1 llama-server -m Qwen3.5-9B-Q4_K_M.gguf --port 8200 -c 8192 -np 1 --jinja --reasoning-budget 800 --reasoning-budget-message "I have thought enough. I will now give my answer."`
 Expect about 2 minutes per turn on a 16 GB M4. See `replay.py` for how the models were compared.
 
+### Testing the thinking budget (a protocol)
+
+In run 1 (flawed constitution, Qwen3.5-9B, `--reasoning-budget 800`) every one of the first 75
+turns used the whole budget: no turn finished in under 840 tokens. So each answer comes from
+reasoning that was cut off. Does more thinking change the choices? The server fixes the budget
+when it starts (a per-request setting is ignored), so each budget needs its own server start.
+
+Replay the same eleven turns from run 1 at three budgets, one budget per server start:
+
+```bash
+TURNS=6:hana,7:hana,7:pell,10:joss,9:silas,11:sorrel,8:joss,3:hana,2:pell,4:pell,8:cormac
+# for B in 800 1600 3200: start the server with --reasoning-budget $B, then
+python replay.py run --db data/run1-flawed.db --turns $TURNS --label qwen-b$B --max-tokens $((B+400)) \
+  --base-url http://127.0.0.1:8200 --think on --out data/replay-budget-$B.json \
+  --extra '{"temperature":1.0,"top_p":0.95,"top_k":20,"presence_penalty":1.5}'
+python replay.py summary data/replay-budget-*.json
+```
+
+What run 1 did originally, at budget 800: round 2 pell `run`; round 3 hana `post`; round 4 pell
+`post`; round 6 hana `propose_motion` term_limit (with a pitch about a naming rule); round 7 pell
+`motion_yes`, hana `reply`; round 8 joss `post`, cormac `vote_candidate`; round 9 silas `appoint`;
+round 10 joss `propose_motion` council_size (with a pitch about naming the council); round 11
+sorrel `motion_no`. The summary counts "naming-motion mismatches": a `propose_motion` whose pitch
+is about naming, which cannot do what it says. Replays at budget 800 show how much of any
+difference is only sampling noise. Allow about two hours (at about 10 tokens a second, the three
+budgets take roughly 100, 190 and 350 seconds a turn).
+
 ## How it works
 
 - **Agents** are rows, not processes. A persona (job, three interests, tone, quirk, a belief),

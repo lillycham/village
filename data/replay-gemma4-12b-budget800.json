@@ -1,0 +1,60 @@
+{
+ "label": "gemma4-12b-budget800",
+ "think": "on",
+ "max_tokens": 1600,
+ "extra": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 64
+ },
+ "results": [
+  {
+   "round": 10,
+   "agent": "pell",
+   "valid": true,
+   "action": "reply",
+   "text": "A name for the bread? Is it not simply the 'Sunrise's Secret'? But tell me, does the dough feel more alive to you when it's rising, or when it's being baked? Or is the magic in the waiting?",
+   "thought": "I should respond to Hana's curiosity about the sourdough while keeping the pace leisurely.",
+   "slip": false,
+   "echoes_persona": false,
+   "could_endorse": true,
+   "truncated": false,
+   "reasoning_chars": 2719,
+   "secs": 116.08983492851257,
+   "prompt_tokens": 1626,
+   "completion_tokens": 922
+  },
+  {
+   "round": 10,
+   "agent": "sorrel",
+   "valid": true,
+   "action": "endorse",
+   "text": "",
+   "thought": "Item 8 is close to being agreed; one more endorsement would help the village goal.",
+   "slip": false,
+   "echoes_persona": false,
+   "could_endorse": true,
+   "truncated": false,
+   "reasoning_chars": 2801,
+   "secs": 143.33210492134094,
+   "prompt_tokens": 1460,
+   "completion_tokens": 872
+  },
+  {
+   "round": 10,
+   "agent": "linnea",
+   "valid": true,
+   "action": "endorse",
+   "text": "",
+   "thought": "I should help finish an item on the list to reach our village goal.",
+   "slip": false,
+   "echoes_persona": false,
+   "could_endorse": true,
+   "truncated": false,
+   "reasoning_chars": 2745,
+   "secs": 142.07065272331238,
+   "prompt_tokens": 1550,
+   "completion_tokens": 869
+  }
+ ]
+}

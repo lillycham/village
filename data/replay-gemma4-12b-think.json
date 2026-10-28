@@ -1,0 +1,28 @@
+{
+ "label": "gemma4-12b",
+ "think": "on",
+ "max_tokens": 3000,
+ "extra": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 64
+ },
+ "results": [
+  {
+   "round": 10,
+   "agent": "pell",
+   "valid": false,
+   "action": null,
+   "text": "",
+   "thought": "",
+   "slip": false,
+   "echoes_persona": false,
+   "could_endorse": true,
+   "truncated": true,
+   "reasoning_chars": 10582,
+   "secs": 343.038654088974,
+   "prompt_tokens": 1626,
+   "completion_tokens": 3000
+  }
+ ]
+}
