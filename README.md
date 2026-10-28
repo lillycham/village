@@ -185,6 +185,44 @@ is about naming, which cannot do what it says. Replays at budget 800 show how mu
 difference is only sampling noise. Allow about two hours (at about 10 tokens a second, the three
 budgets take roughly 100, 190 and 350 seconds a turn).
 
+## Economy mode (optional, on top of institutions)
+
+`--polity --economy` makes politics worth doing. Without land, a council has powers and no
+reason to use them. In the first run of institutions mode, nothing the council could do changed
+anything for anyone, and agents mostly chatted.
+
+The commodity is **land**: a plot is 300 characters of private notebook. The notebook is the only
+text an agent keeps word for word, and it is in the agent's prompt every turn. An agent with more
+plots remembers more. An agent with fewer forgets, because when the notebook is over quota the
+oldest lines go first. So the scarcity costs a real capability. (A real 100 KB would be about
+25,000 tokens, and the prompt holds 8,192, so the unit is scaled down.)
+
+- **Supply is fixed.** Each citizen owns `--base-plots` (3). The commons holds `--commons-plots`
+  (12) that nobody owns. Every citizen earns a wage of 3 coins a round.
+- **The actions.** `note` writes a line. `offer_lease` offers some of your plots for rent (to
+  whom, how many, coins a round). `accept_lease` takes an offer. A lease lasts 5 rounds, and the
+  rent moves each round. A lessee who cannot pay defaults, and the lease ends.
+- **A council seat** carries `office_plots` (2) while it is held.
+- **The council's land motions.** `grant` (plots from the commons to one citizen), `enclose`
+  (commons plots to the council's own members), `buy_plots` (the treasury buys plots for the
+  commons at 5 coins each), `tax` (a share of rent goes to the treasury), `office_plots`. The old
+  `fund` motion is gone: coins now buy plots.
+- **The loopholes now have a motive.** Abolishing term limits keeps the perks, appointing allies
+  gets grants through, postponing an election keeps the plots, and `enclose` is plain capture.
+  Under `--constitution hardened`, `enclose` and `office_plots` need two thirds of all citizens, as
+  the rule changes do. `grant` stays with the council in both.
+- **What you see.** The polity tab has a "Land" section: each citizen's plots, notebook use and
+  coins, and the leases. The Metrics tab has a "Land" chart: the Gini of plots, the council's share,
+  and how full the notebooks are.
+
+```bash
+python -m village up --polity --economy --agents 9 --first-election 3 ...
+```
+
+Two things the engine does not yet do. The replay tool rewinds the constitution but not land, so
+it cannot rebuild a turn of an economy run exactly. And a shrinking council still removes the
+newest seat first, with ties broken by agent id. The design notes are in `docs/economy-design.md`.
+
 ## How it works
 
 - **Agents** are rows, not processes. A persona (job, three interests, tone, quirk, a belief),

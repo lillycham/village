@@ -56,6 +56,11 @@ def since(db, ag):
         elif a["action"] == "appoint":
             row = db.execute("select handle from agents where id=?", (a["target"],)).fetchone()
             lines.append(f"you appointed @{row['handle'] if row else a['target']} to the council")
+        elif a["action"] == "offer_lease":
+            row = db.execute("select handle from agents where id=?", (a["target"],)).fetchone()
+            lines.append(f"you offered @{row['handle'] if row else a['target']} {a.get('plots')} plot(s) for {a.get('price')} coins a round")
+        elif a["action"] == "accept_lease":
+            lines.append(f"you took lease {a['target']}")
     for r in db.execute("select payload from events where kind='polity' and step>? order by id desc limit 4", (step,)):
         lines.append(json.loads(r["payload"])["summary"])
     for r in db.execute(

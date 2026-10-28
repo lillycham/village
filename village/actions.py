@@ -11,7 +11,8 @@ import sqlite3
 from .metrics import QUOTED, STOP
 
 POLITY_ACTIONS = ["run", "vote_candidate", "propose_motion", "motion_yes", "motion_no", "appoint"]
-ACTIONS = ["post", "reply", "like", "follow", "idle", "propose", "endorse"] + POLITY_ACTIONS
+ECONOMY_ACTIONS = ["note", "offer_lease", "accept_lease"]
+ACTIONS = ["post", "reply", "like", "follow", "idle", "propose", "endorse"] + POLITY_ACTIONS + ECONOMY_ACTIONS
 
 ACTION_SCHEMA = {
     "type": "object",
@@ -38,13 +39,14 @@ def action_schema(reply_ids, like_ids, follow_ids, endorse_ids=None, can_propose
     so a small model cannot like post 0 or follow nobody. Text is required for post and
     reply, and must be empty for the rest.
     """
-    def branch(action, target, text, motion=None):
+    def branch(action, target, text, motion=None, extra=None):
         props = {
             "thought": {"type": "string", "maxLength": 160},
             "action": {"type": "string", "enum": [action]},
         }
         if motion:  # a motion names the rule it would change
             props["motion"] = {"type": "string", "enum": [motion]}
+        props.update(extra or {})  # more numbers for the action: who, how many plots, what price
         props.update({"target": target, "text": text})
         return {
             "type": "object",
@@ -132,6 +134,7 @@ def parse_action(raw):
         "action": action,
         "target": target,
         "motion": str(obj.get("motion") or ""),
+        **{key: int(obj.get(key) or 0) for key in ("to", "plots", "price") if isinstance(obj.get(key), (int, float))},
         "text": clean(str(obj.get("text") or ""), 280),
         "thought": clean(str(obj.get("thought") or ""), 200),
     }, None
@@ -161,6 +164,10 @@ def apply(db, me, act, step, rnd, consensus=False, max_proposals=0):
         from . import polity
 
         return polity.apply(db, me, act, step, rnd)
+    if a in ECONOMY_ACTIONS:
+        from . import economy
+
+        return economy.apply(db, me, act, step, rnd)
     if a in ("propose", "endorse") and not consensus:
         return "there is no shared list in this village"
     if a in ("post", "reply", "propose") and not text:

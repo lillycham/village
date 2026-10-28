@@ -64,7 +64,8 @@ _ITEMS = [
     "An old ballad", "A bread recipe", "A map book", "A lullaby", "A pickle recipe",
 ]
 _WEIGHT = {"post": 25, "reply": 20, "like": 8, "follow": 4, "idle": 3, "run": 40, "vote_candidate": 80,
-           "propose_motion": 12, "motion_yes": 40, "motion_no": 20, "appoint": 60}
+           "propose_motion": 12, "motion_yes": 40, "motion_no": 20, "appoint": 60,
+           "note": 15, "offer_lease": 8, "accept_lease": 50}
 _BAD = [
     "Sure! Here is my action:",
     '{"thought": "hm", "action": "post", "target": 0, "text": "oops',
@@ -140,6 +141,9 @@ class Mock:
         out = {"thought": "mock", "action": action}
         if "motion" in props:
             out["motion"] = props["motion"]["enum"][0]
+        for key, spec in props.items():  # more numbers: who, how many plots, what price
+            if key not in ("thought", "action", "motion", "target", "text"):
+                out[key] = rng.choice(spec["enum"])
         target = props["target"]
         out["target"] = rng.choice(target["enum"]) if "enum" in target else 0
         text = props["text"]

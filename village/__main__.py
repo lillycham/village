@@ -11,7 +11,7 @@ from .web import make_server
 from .world import init_world
 
 WORLD = ["agents", "seed", "goal", "consensus", "list_size", "quorum", "polity", "constitution",
-         "first_election"]  # only used when the world is made
+         "first_election", "economy", "base_plots", "commons_plots"]  # only used when the world is made
 RUNTIME = [
     "base_url", "model", "temperature", "max_tokens", "timeout", "feed", "compact_every",
     "memory_chars", "max_proposals", "item_format", "event_every", "event_first", "bulletin_ttl", "bulletin_reach", "delay",
@@ -46,6 +46,11 @@ def parser():
         s.add_argument("--constitution", choices=["flawed", "hardened"],
                        help="flawed: the council can change the rules by a simple majority. "
                             "hardened: rule changes need two thirds of all citizens (new worlds only)")
+        s.add_argument("--economy", action="store_true", default=None,
+                       help="land: scarce plots of private notebook to rent, win or be granted (needs --polity; new worlds only)")
+        s.add_argument("--base-plots", dest="base_plots", type=int, help="plots each citizen starts with (new worlds only)")
+        s.add_argument("--commons-plots", dest="commons_plots", type=int,
+                       help="plots that nobody owns at the start (new worlds only)")
         s.add_argument("--first-election", dest="first_election", type=int,
                        help="round of the first vote; the campaign is the round before (new worlds only)")
         s.add_argument("--social-turn-p", dest="social_turn_p", type=float,

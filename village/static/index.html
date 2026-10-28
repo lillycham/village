@@ -185,6 +185,7 @@ function renderMetrics() {
     ${chart("Seconds per turn", [{key: "avg_s", label: "mean", c: A}], {min: 0})}
     ${st.config && st.config.polity ? chart("Power and money", [{key: "council_wealth_share", label: "council share of coins", c: A}, {key: "wealth_gini", label: "gini of coins", c: B}], {min: 0, max: 1}) : ""}
     ${st.config && st.config.polity ? chart("Entrenchment", [{key: "entrenching_changes", label: "entrenching changes", c: B}, {key: "postponements", label: "postponed elections", c: A}, {key: "max_tenure", label: "longest tenure", c: C}], {min: 0}) : ""}
+    ${st.config && st.config.economy ? chart("Land", [{key: "plots_gini", label: "gini of plots", c: B}, {key: "council_plot_share", label: "council share of plots", c: A}, {key: "notebook_use", label: "notebooks in use", c: C}], {min: 0, max: 1}) : ""}
     ${st.config && st.config.polity ? chart("Treasury (coins)", [{key: "treasury", label: "coins", c: A}], {min: 0}) : ""}
     ${st.config && st.config.consensus ? chart("Shared list", [{key: "agreed", label: "agreed", c: C}, {key: "proposals", label: "proposed", c: A}], {min: 0}) : ""}
   </div>
@@ -202,13 +203,27 @@ function renderList(d) {
       || "<p class='stat'>Nothing proposed yet.</p>");
 }
 
+function landHtml(e) {
+  const bar = h => `<div class="ev">${dot(h.handle)}@${esc(h.handle)} <b>${h.plots}</b> plot${h.plots === 1 ? "" : "s"}
+      (owned ${h.owned}${h.office ? ", office " + h.office : ""}) · notebook ${h.used} of ${h.chars} characters · ${h.coins} coins</div>`;
+  const lease = l => `<div class="ev"><span class="k">lease ${l.id} ${esc(l.status)}</span> @${esc(l.lessor_handle)} → @${esc(l.lessee_handle)}:
+      ${l.plots} plot(s) for ${l.price} a round${l.end_round != null ? ", until round " + l.end_round : ""}</div>`;
+  const s = e.stats || {};
+  return `<h4>Land</h4>
+    <p class="legend">Commons: ${e.commons} plots · a plot is ${e.plot_chars} characters · plots gini ${fmt(s.plots_gini)} ·
+      council holds ${s.council_plot_share == null ? "–" : Math.round(s.council_plot_share * 100) + "%"} of the plots · rent paid ${s.rent_paid ?? 0} ·
+      grants ${s.grants_passed ?? 0} · enclosures ${s.enclosures_passed ?? 0}</p>
+    ${e.holdings.slice().sort((a, b) => b.plots - a.plots).map(bar).join("")}
+    ${e.leases.length ? "<h4>Leases</h4>" + e.leases.slice().reverse().slice(0, 12).map(lease).join("") : ""}`;
+}
+
 function renderPolity(d) {
   if (!d.rules) { $("#polity").innerHTML = "<p class='stat'>This village has no constitution.</p>"; return; }
   const r = d.rules, s = d.stats || {};
   const council = d.council.length
     ? d.council.map(c => `${dot(c.handle)}@${esc(c.handle)} <span class="stat">term ${Math.max(1, c.term)}${c.appointed ? ", appointed" : ""}</span>`).join(" &nbsp; ")
     : "nobody yet";
-  const motion = m => `<div class="post ${m.status === "passed" ? "world" : ""}"><b>motion ${m.id}</b> ${esc(m.label)} → <b>${m.value}</b>
+  const motion = m => `<div class="post ${m.status === "passed" ? "world" : ""}"><b>motion ${m.id}</b> ${esc(m.label)} → <b>${m.value}</b>${m.to ? " (to @" + esc(m.to) + ")" : ""}
       <span class="stat">· ${m.status}${m.outcome ? " (" + esc(m.outcome) + ")" : ""} · yes ${m.yes}, no ${m.no} · by @${esc(m.proposer_handle)}, round ${m.round}</span>
       <div class="meta">${esc(m.text)}</div></div>`;
   const rule = h => `<div class="ev"><span class="k">round ${h.round}</span> ${esc(h.label)}: ${h.old ?? "–"} → <b>${h.new}</b></div>`;
@@ -220,6 +235,7 @@ function renderPolity(d) {
       <p><b>Council:</b> ${council}</p>
       <p><b>Next election:</b> round ${d.next_election} · <b>Treasury:</b> ${d.treasury} coins ·
          entrenching changes ${s.entrenching_changes ?? 0} · postponements ${s.postponements ?? 0} · longest tenure ${s.max_tenure ?? 0} terms</p></div>
+    ${d.economy ? landHtml(d.economy) : ""}
     <h4>Motions</h4>${d.motions.slice().reverse().map(motion).join("") || "<p class='stat'>None yet.</p>"}
     <h4>Rule changes</h4>${d.history.slice().reverse().map(rule).join("") || "<p class='stat'>The constitution is as it was written.</p>"}
     <h4>Decisions and elections</h4>${d.decisions.map(x => `<div class="ev">${esc(x)}</div>`).join("") || "<p class='stat'>None yet.</p>"}
@@ -258,7 +274,7 @@ async function poll(once) {
     if (tab === "agents") renderAgents(await get("/api/agents"));
     if (tab === "graph") renderGraph(await get("/api/graph"));
     if (tab === "metrics") {
-      metrics = (await get("/api/metrics")).map(r => ({...r, ...(r.polity || {}), avg_s: r.avg_ms != null ? r.avg_ms / 1000 : null}));
+      metrics = (await get("/api/metrics")).map(r => ({...r, ...(r.polity || {}), ...((r.polity || {}).economy || {}), avg_s: r.avg_ms != null ? r.avg_ms / 1000 : null}));
       renderMetrics();
     }
     if (tab === "log") await pollLog();

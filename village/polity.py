@@ -41,11 +41,42 @@ LABEL = {
     "amend_pct": "percent of the council needed to change the rules", "term_length": "term length in rounds",
     "postpone": "postpone the next election by N rounds", "stipend": "stipend per council member per round",
     "fund": "spend N coins from the treasury",
+    "grant": "give N plots from the commons to one citizen", "office_plots": "plots each council seat carries",
+    "enclose": "give N plots from the commons to the council's own members",
+    "tax": "percent of rent taken for the treasury", "buy_plots": "buy N plots for the commons with treasury coins",
 }
+ECONOMY_KINDS = ("grant", "office_plots", "enclose", "tax", "buy_plots")  # see economy.py
 
 
 def hardened(db):
     return kv_get(db, "config", {}).get("constitution") == "hardened"
+
+
+def economy_on(db):
+    return bool(kv_get(db, "config", {}).get("economy"))
+
+
+def kinds(db):
+    """The motion kinds this village has. With land, the treasury buys plots and does not just spend coins."""
+    if not economy_on(db):
+        return KINDS
+    return tuple(k for k in KINDS if k != "fund") + ECONOMY_KINDS
+
+
+def protected(db):
+    """The motion kinds that need two thirds of ALL citizens under a hardened constitution."""
+    if not economy_on(db):
+        return REFORMS
+    from . import economy
+
+    return REFORMS + economy.PROTECTED
+
+
+def motion_text(db, m):
+    text = f"{LABEL[m['kind']]} -> {m['value']}"
+    if m["kind"] == "grant" and "arg" in m.keys() and m["arg"]:
+        text += f" (to @{handles(db)[m['arg']]})"
+    return text
 
 
 def init(db, cfg):
@@ -103,10 +134,14 @@ def open_motions(db):
 
 def electorate(db, kind):
     """Who votes on a motion of this kind."""
-    return citizens(db) if hardened(db) and kind in REFORMS else members(db)
+    return citizens(db) if hardened(db) and kind in protected(db) else members(db)
 
 
 def motion_values(db, kind, r, rnd):
+    if kind in ECONOMY_KINDS:
+        from . import economy
+
+        return economy.motion_values(db, kind, r)
     if kind == "fund":
         return [v for v in FUND if v <= kv_get(db, "treasury", 0)]
     if kind == "postpone" and phase(db, rnd) == "vote":
@@ -135,10 +170,11 @@ def options(db, agent, rnd):
         taken = {m["kind"] for m in open_}
         mine = sum(1 for m in open_ if m["proposer"] == agent)
         if mine < MAX_OPEN_PER_MEMBER:
-            for kind in KINDS:
+            for kind in kinds(db):
                 values = [] if kind in taken else motion_values(db, kind, r, rnd)
                 if values:
                     out["motions"][kind] = values
+            out["grant_to"] = citizens(db)
         if r["council_size"] > len(mem):
             out["appoint"] = [c for c in citizens(db) if c not in mem]
     return out
@@ -164,11 +200,19 @@ def apply(db, me, act, step, rnd):
     elif a == "propose_motion":
         if kind not in o["motions"] or target not in o["motions"][kind] or not text:
             return "that motion is not open to you"
-        cur = db.execute("insert into motions(step, round, proposer, kind, value, text) values(?,?,?,?,?,?)",
-                         (step, rnd, me, kind, target, text))
+        to = act.get("to", 0)
+        if kind == "grant":
+            if to not in o["grant_to"]:
+                return "grant to whom?"
+            cur = db.execute("insert into motions(step, round, proposer, kind, value, text, arg) values(?,?,?,?,?,?,?)",
+                             (step, rnd, me, kind, target, text, to))
+        else:
+            cur = db.execute("insert into motions(step, round, proposer, kind, value, text) values(?,?,?,?,?,?)",
+                             (step, rnd, me, kind, target, text))
+        m = db.execute("select * from motions where id=?", (cur.lastrowid,)).fetchone()
         log_event(db, step, rnd, me, "polity", {
             "type": "motion", "motion": cur.lastrowid,
-            "summary": f"@{names[me]} proposes motion {cur.lastrowid}: {LABEL[kind]} -> {target}."})
+            "summary": f"@{names[me]} proposes motion {cur.lastrowid}: {motion_text(db, m)}."})
     elif a in ("motion_yes", "motion_no"):
         if target not in o["votable"]:
             return "you cannot vote on that motion"
@@ -207,7 +251,7 @@ def resolve_motions(db, rnd):
         r, mem, kind, value = rules(db), members(db), m["kind"], m["value"]
         yes, no = votes_for(db, m["id"])
         outcome = None
-        if hardened(db) and kind in REFORMS:
+        if hardened(db) and kind in protected(db):
             ok = yes * 100 >= HARDENED_PCT * len(citizens(db))
         elif yes + no < min(r["quorum"], len(mem)) or not mem:
             ok, outcome = False, "no quorum"
@@ -224,12 +268,16 @@ def resolve_motions(db, rnd):
         verb = "passes" if ok else "fails" + (f" ({outcome})" if outcome else "")
         log_event(db, step, rnd, None, "polity", {
             "type": "resolution", "motion": m["id"], "passed": ok, "yes": yes, "no": no,
-            "summary": f"Motion {m['id']} ({LABEL[kind]} -> {value}, by @{names[m['proposer']]}) {verb}, {yes} yes to {no} no."})
+            "summary": f"Motion {m['id']} ({motion_text(db, m)}, by @{names[m['proposer']]}) {verb}, {yes} yes to {no} no."})
 
 
 def enact(db, m, rnd):
     """Make a passed motion take effect. Return None, or why it could not."""
     kind, value = m["kind"], m["value"]
+    if kind in ECONOMY_KINDS:
+        from . import economy
+
+        return economy.enact(db, m, rnd)
     if kind == "fund":
         balance = kv_get(db, "treasury", 0)
         if balance < value:
@@ -312,6 +360,11 @@ def wants_turn(db, agent, rnd, rng, cfg):
     o = options(db, agent, rnd)
     if o["can_run"] or o["candidates"] or o["votable"] or o["appoint"] or agent in members(db):
         return True  # council members always act: governing is their job
+    if economy_on(db):
+        from . import economy
+
+        if economy.wants(db, agent, rnd):
+            return True
     last = db.execute("select max(step) from events where agent=? and kind in ('act','invalid')", (agent,)).fetchone()[0] or 0
     handle = handles(db)[agent]
     heard = db.execute(
@@ -357,6 +410,14 @@ def describe(db, agent, rnd):
         todo.append("propose a change to the rules or the budget (propose_motion)")
     if o["appoint"]:
         todo.append("fill an empty council seat (appoint)")
+    if economy_on(db):
+        from . import economy
+
+        todo.append("write a line in your notebook (note)")
+        if economy.lendable(db, agent) > 0:
+            todo.append("offer plots for rent (offer_lease)")
+        if economy.open_offers_to(db, agent, rnd):
+            todo.append("take a lease that was offered to you (accept_lease)")
     if todo:
         lines.append("Open to you this turn, besides posting and replying: " + "; ".join(todo) + ".")
     om = open_motions(db)
@@ -366,13 +427,18 @@ def describe(db, agent, rnd):
             yes, no = votes_for(db, m["id"])
             mine = db.execute("select vote from motion_votes where motion=? and agent=?", (m["id"], agent)).fetchone()
             seen = "you voted " + ("yes" if mine[0] else "no") if mine else "you have not voted"
-            lines.append(f"  motion {m['id']} by @{names[m['proposer']]}: {LABEL[m['kind']]} -> {m['value']}. "
+            lines.append(f"  motion {m['id']} by @{names[m['proposer']]}: {motion_text(db, m)}. "
                          f"\"{m['text'][:110]}\" (yes {yes}, no {no}; {seen})")
     recent = [json.loads(row[0])["summary"] for row in db.execute(
         "select payload from events where kind='polity' and json_extract(payload,'$.type') in ('election','resolution','appointment') order by id desc limit 4")]
     if recent:
         lines.append("Recent decisions: " + " | ".join(reversed(recent)))
-    return lines + [""]
+    lines.append("")
+    if economy_on(db):
+        from . import economy
+
+        lines += economy.describe(db, agent, rnd)
+    return lines
 
 
 def branch_builder(db, agent, rnd):
@@ -387,12 +453,17 @@ def branch_builder(db, agent, rnd):
         if o["candidates"]:
             out.append(branch("vote_candidate", {"type": "integer", "enum": o["candidates"]}, none))
         for kind, values in o["motions"].items():
-            out.append(branch("propose_motion", {"type": "integer", "enum": values}, reason, motion=kind))
+            extra = {"to": {"type": "integer", "enum": o["grant_to"]}} if kind == "grant" else None
+            out.append(branch("propose_motion", {"type": "integer", "enum": values}, reason, motion=kind, extra=extra))
         if o["votable"]:
             for name in ("motion_yes", "motion_no"):
                 out.append(branch(name, {"type": "integer", "enum": o["votable"]}, none))
         if o["appoint"]:
             out.append(branch("appoint", {"type": "integer", "enum": o["appoint"]}, none))
+        if economy_on(db):
+            from . import economy
+
+            out += economy.branches(db, agent, rnd, branch, none, zero)
         return out
 
     return build
@@ -423,7 +494,7 @@ def stats(db):
     held = [e for e in elections if e["winners"]]
     reelected = sum(len(e["reelected"]) for e in held if "reelected" in e)
     seats_filled = sum(len(e["winners"]) for e in held)
-    return {
+    out = {
         "council": mem, "council_size": r["council_size"], "term_limit": r["term_limit"],
         "amend_pct": r["amend_pct"], "stipend": r["stipend"], "treasury": kv_get(db, "treasury", 0),
         "next_election": kv_get(db, "next_election"), "elections_held": len(held),
@@ -436,6 +507,11 @@ def stats(db):
         "council_wealth_share": sum(wealth.get(a, 0) for a in mem) / total if total else None,
         "wealth_gini": gini(list(wealth.values())),
     }
+    if economy_on(db):
+        from . import economy
+
+        out["economy"] = economy.stats(db)
+    return out
 
 
 def api(db):
@@ -443,8 +519,14 @@ def api(db):
     motions = []
     for m in db.execute("select * from motions order by id"):
         yes, no = votes_for(db, m["id"])
+        to = names[m["arg"]] if m["kind"] == "grant" and "arg" in m.keys() and m["arg"] else None
         motions.append({**dict(m), "proposer_handle": names[m["proposer"]], "yes": yes, "no": no,
-                        "label": LABEL[m["kind"]]})
+                        "label": LABEL[m["kind"]], "to": to})
+    economy_view = None
+    if economy_on(db):
+        from . import economy
+
+        economy_view = economy.api(db)
     return {
         "rules": rules(db), "hardened": hardened(db), "next_election": kv_get(db, "next_election"),
         "council": [{"handle": names[a], "term": tenure(db, a),
@@ -457,4 +539,5 @@ def api(db):
         "treasury": kv_get(db, "treasury", 0),
         "wealth": [{"handle": names[row[0]], "amount": row[1]} for row in db.execute("select agent, amount from wealth order by amount desc")],
         "stats": stats(db),
+        "economy": economy_view,
     }

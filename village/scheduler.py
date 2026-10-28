@@ -7,7 +7,7 @@ import json
 import random
 import time
 
-from . import metrics, polity
+from . import economy, metrics, polity
 from .actions import apply, parse_action
 from .memory import compact
 from .prompt import build_messages
@@ -66,6 +66,8 @@ class Village:
                 stop.wait(cfg.delay)
         if cfg.polity and kv_get(db, "polity_round") != rnd:  # once per round, even after a restart
             polity.end_of_round(db, rnd)
+            if cfg.economy:
+                economy.end_of_round(db, rnd)
             kv_set(db, "polity_round", rnd)
         self.check_consensus(rnd)
         metrics.store(db, rnd)

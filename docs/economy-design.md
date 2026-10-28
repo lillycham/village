@@ -1,6 +1,8 @@
 # Economy mode: a design to review
 
-Status: a draft for Lilly. Nothing here is built. Branch `feat/economy`, from `feat/polity`.
+Status: built on `feat/economy` (from `feat/polity`), with Lilly's choice of verbatim memory and the
+default numbers, and no `rename` motion. 60 tests. Not yet run on a real model. The text below is the
+original draft; `README.md` says what exists.
 
 ## Why
 

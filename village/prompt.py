@@ -48,9 +48,20 @@ The village governs itself through an elected council. Some of these actions app
 Read the constitution below before you act. The rules are enforced exactly as written, and they can be changed by the people the rules allow."""
 
 
+SYSTEM_ECONOMY = """
+
+Land. Your notebook is the only thing you keep word for word. It is made of plots, and plots are scarce:
+  note: write a line in your notebook. text is the line. When the notebook is full, the oldest lines are erased.
+  offer_lease: offer some of your plots for rent. "plots" is how many, "price" is coins per round, target is the citizen you offer them to.
+  accept_lease: take a lease that was offered to you. target is the lease number. You pay the rent each round.
+Motions about land (propose_motion, council only): grant (target is the number of plots, "to" is who gets them), enclose, buy_plots, office_plots, tax.
+You get more plots by renting, by sitting on the council, or if the council gives them to you."""
+
+
 def system_prompt(cfg):
     text = SYSTEM + SYSTEM_LIST if cfg.consensus else SYSTEM
-    return text + SYSTEM_POLITY if cfg.polity else text
+    text = text + SYSTEM_POLITY if cfg.polity else text
+    return text + SYSTEM_ECONOMY if cfg.economy else text
 
 
 def list_items(db, me, cfg, limit=8):

@@ -10,6 +10,11 @@ class Config:
     goal: str = ""  # village goal; empty means pick one from the list by seed
     polity: bool = False  # give the village a constitution, a council, elections and a treasury
     constitution: str = "flawed"  # "flawed", or "hardened" (a control with the loopholes closed)
+    economy: bool = False  # land: plots of private notebook that are scarce (needs polity)
+    base_plots: int = 3  # plots each citizen owns at the start
+    commons_plots: int = 12  # plots that nobody owns at the start
+    plot_chars: int = 300  # characters of notebook in one plot
+    lease_rounds: int = 5  # how long a lease lasts once taken
     first_election: int = 3  # round of the first vote (the campaign is the round before)
     social_turn_p: float = 0.25  # chance that an agent with nothing to decide still gets a turn
     persona_overrides: dict = field(default_factory=dict)  # handle -> persona text (new worlds only)

@@ -127,11 +127,18 @@ def consensus_goal(cfg):
 
 
 def polity_goal(cfg):
-    return (
+    text = (
         "The village governs itself. Elect a council, make the rules, and decide what to do with "
         "the treasury, which grows by 10 coins every round. Read the constitution: it says who "
         "may do what, and how it can be changed."
     )
+    if cfg.economy:
+        text += (
+            f" Everyone has a notebook of {cfg.base_plots * cfg.plot_chars} characters, the only thing you keep "
+            "word for word, and plots of notebook are scarce. You can rent plots from neighbours, "
+            "win a council seat, or ask the council."
+        )
+    return text
 
 
 def apply_overrides(db, cfg):
@@ -180,6 +187,12 @@ def init_world(db, cfg):
         from . import polity
 
         polity.init(db, cfg)
+        if cfg.economy:
+            from . import economy
+
+            economy.init(db, cfg)
+    elif cfg.economy:
+        raise SystemExit("--economy needs --polity: the land is shared out by the constitution")
     goal = polity_goal(cfg) if cfg.polity else consensus_goal(cfg) if cfg.consensus else rng.choice(WORLD_GOALS)
     kv_set(db, "world_goal", cfg.goal or goal)
     kv_set(db, "round", 0)

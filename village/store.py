@@ -80,10 +80,19 @@ create table if not exists ballots(election integer not null, voter integer not 
 create table if not exists motions(
   id integer primary key autoincrement, step integer not null, round integer not null,
   proposer integer not null, kind text not null, value integer not null, text text not null,
-  status text not null default 'open', resolved_round integer, outcome text
+  status text not null default 'open', resolved_round integer, outcome text, arg integer
 );
 create table if not exists motion_votes(motion integer not null, agent integer not null, vote integer not null, step integer not null, primary key(motion, agent));
 create table if not exists wealth(agent integer primary key, amount integer not null default 0);
+-- Land (see economy.py): plots of private notebook.
+create table if not exists plots(agent integer primary key, owned integer not null);
+create table if not exists leases(
+  id integer primary key autoincrement, lessor integer not null, lessee integer not null,
+  plots integer not null, price integer not null, offer_round integer not null,
+  start_round integer, end_round integer, status text not null
+);
+create table if not exists notebook(id integer primary key autoincrement, agent integer not null, round integer not null, line text not null);
+create index if not exists notebook_agent on notebook(agent);
 create table if not exists ledger(id integer primary key autoincrement, round integer not null, kind text not null, amount integer not null, note text not null default '');
 """
 
