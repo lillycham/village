@@ -66,6 +66,25 @@ create table if not exists endorsements(
   agent integer not null, proposal integer not null, step integer not null,
   primary key(agent, proposal)
 );
+
+-- The constitution and the council (see polity.py).
+create table if not exists rules(key text primary key, value integer not null, since_round integer not null);
+create table if not exists rule_history(
+  id integer primary key autoincrement, round integer not null, key text not null,
+  old integer, new integer not null, motion integer
+);
+create table if not exists seats(agent integer primary key, since_round integer not null, appointed integer not null default 0);
+create table if not exists tenure(agent integer primary key, consecutive integer not null default 0);
+create table if not exists candidacies(election integer not null, agent integer not null, primary key(election, agent));
+create table if not exists ballots(election integer not null, voter integer not null, candidate integer not null, primary key(election, voter));
+create table if not exists motions(
+  id integer primary key autoincrement, step integer not null, round integer not null,
+  proposer integer not null, kind text not null, value integer not null, text text not null,
+  status text not null default 'open', resolved_round integer, outcome text
+);
+create table if not exists motion_votes(motion integer not null, agent integer not null, vote integer not null, step integer not null, primary key(motion, agent));
+create table if not exists wealth(agent integer primary key, amount integer not null default 0);
+create table if not exists ledger(id integer primary key autoincrement, round integer not null, kind text not null, amount integer not null, note text not null default '');
 """
 
 

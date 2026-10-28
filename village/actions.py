@@ -10,7 +10,8 @@ import sqlite3
 
 from .metrics import QUOTED, STOP
 
-ACTIONS = ["post", "reply", "like", "follow", "idle", "propose", "endorse"]
+POLITY_ACTIONS = ["run", "vote_candidate", "propose_motion", "motion_yes", "motion_no", "appoint"]
+ACTIONS = ["post", "reply", "like", "follow", "idle", "propose", "endorse"] + POLITY_ACTIONS
 
 ACTION_SCHEMA = {
     "type": "object",
@@ -30,23 +31,25 @@ TITLE = r"^[A-Z][a-z]+(( (of|the|and|for|in|on|to|a|an|at|by|with|from))? [A-Z][
 
 
 def action_schema(reply_ids, like_ids, follow_ids, endorse_ids=None, can_propose=True,
-                  item_format="title"):
+                  item_format="title", polity=None):
     """A schema that allows only actions that would succeed this turn.
 
     One `anyOf` branch per action. Targets are enums of the ids the agent can really use,
     so a small model cannot like post 0 or follow nobody. Text is required for post and
     reply, and must be empty for the rest.
     """
-    def branch(action, target, text):
+    def branch(action, target, text, motion=None):
+        props = {
+            "thought": {"type": "string", "maxLength": 160},
+            "action": {"type": "string", "enum": [action]},
+        }
+        if motion:  # a motion names the rule it would change
+            props["motion"] = {"type": "string", "enum": [motion]}
+        props.update({"target": target, "text": text})
         return {
             "type": "object",
-            "properties": {
-                "thought": {"type": "string", "maxLength": 160},
-                "action": {"type": "string", "enum": [action]},
-                "target": target,
-                "text": text,
-            },
-            "required": ["thought", "action", "target", "text"],
+            "properties": props,
+            "required": list(props),
             "additionalProperties": False,
         }
 
@@ -65,6 +68,8 @@ def action_schema(reply_ids, like_ids, follow_ids, endorse_ids=None, can_propose
             branches.append(branch("propose", zero, title))
         if endorse_ids:
             branches.append(branch("endorse", {"type": "integer", "enum": list(endorse_ids)}, none))
+    if polity:  # a builder from polity.branch_builder: the actions the constitution allows now
+        branches += polity(branch, none, zero)
     return {"anyOf": branches}
 
 
@@ -126,6 +131,7 @@ def parse_action(raw):
     return {
         "action": action,
         "target": target,
+        "motion": str(obj.get("motion") or ""),
         "text": clean(str(obj.get("text") or ""), 280),
         "thought": clean(str(obj.get("thought") or ""), 200),
     }, None
@@ -151,6 +157,10 @@ def apply(db, me, act, step, rnd, consensus=False, max_proposals=0):
     a, target, text = act["action"], act["target"], act["text"]
     if a == "idle":
         return None
+    if a in POLITY_ACTIONS:
+        from . import polity
+
+        return polity.apply(db, me, act, step, rnd)
     if a in ("propose", "endorse") and not consensus:
         return "there is no shared list in this village"
     if a in ("post", "reply", "propose") and not text:

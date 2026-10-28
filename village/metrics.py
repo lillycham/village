@@ -154,6 +154,10 @@ def compute(db, rnd, window=60):
         out["agreed"] = sum(1 for c in counts if c >= quorum)
         out["endorsements"] = sum(counts)
         out["consensus_round"] = kv_get(db, "consensus_round")
+    if cfg.get("polity"):
+        from . import polity
+
+        out["polity"] = polity.stats(db)
     return out
 
 

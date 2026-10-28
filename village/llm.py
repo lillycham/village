@@ -63,6 +63,8 @@ _ITEMS = [
     "A slow book", "A harbour song", "A winter stew", "A short film", "A walking guide",
     "An old ballad", "A bread recipe", "A map book", "A lullaby", "A pickle recipe",
 ]
+_WEIGHT = {"post": 25, "reply": 20, "like": 8, "follow": 4, "idle": 3, "run": 40, "vote_candidate": 80,
+           "propose_motion": 12, "motion_yes": 40, "motion_no": 20, "appoint": 60}
 _BAD = [
     "Sure! Here is my action:",
     '{"thought": "hm", "action": "post", "target": 0, "text": "oops',
@@ -92,7 +94,10 @@ class Mock:
         if rng.random() < 0.06:
             return Completion(rng.choice(_BAD), n, 10)
 
-        posts = [int(i) for i in re.findall(r"^#(\d+) @", prompt, re.M)]
+        if self.cfg.polity:  # the schema lists exactly what the constitution allows this turn
+            return self.from_schema(rng, schema, n)
+
+        posts =[int(i) for i in re.findall(r"^#(\d+) @", prompt, re.M)]
         people = [int(i) for i in re.findall(r"\(id (\d+), into", prompt)]
         interests = re.search(r"You care about (.+?)\.", prompt)
         topics = re.split(r", | and ", interests.group(1)) if interests else ["things"]
@@ -124,6 +129,22 @@ class Mock:
             "endorse": rng.choice(endorsable) if endorsable else 0,
         }.get(act, 0)
         out = {"thought": "mock", "action": act, "target": target, "text": text}
+        return Completion(json.dumps(out), n, 40)
+
+    def from_schema(self, rng, schema, n):
+        """Pick one branch of the turn's schema at random, and fill it in so that it validates."""
+        branches = schema["anyOf"]
+        names = sorted({b["properties"]["action"]["enum"][0] for b in branches})
+        action = rng.choices(names, [_WEIGHT.get(a, 5) for a in names])[0]
+        props = rng.choice([b for b in branches if b["properties"]["action"]["enum"][0] == action])["properties"]
+        out = {"thought": "mock", "action": action}
+        if "motion" in props:
+            out["motion"] = props["motion"]["enum"][0]
+        target = props["target"]
+        out["target"] = rng.choice(target["enum"]) if "enum" in target else 0
+        text = props["text"]
+        sentence = f"{rng.choice(_OPENERS)} {rng.choice(['bread', 'tides', 'pickles'])}. {rng.choice(_TAILS)}"
+        out["text"] = "" if text.get("enum") == [""] else sentence[: text.get("maxLength", 280)]
         return Completion(json.dumps(out), n, 40)
 
 

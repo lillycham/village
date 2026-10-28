@@ -72,6 +72,7 @@
   <section id="metrics" hidden></section>
   <section id="log" hidden></section>
   <section id="list" hidden></section>
+  <section id="polity" hidden></section>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -84,7 +85,7 @@ const fmt = (v, d = 2) => v == null ? "–" : v.toFixed(d);
 
 const BASE_TABS = ["timeline", "agents", "graph", "metrics", "log"];
 let TABS = BASE_TABS;  // the "list" tab appears when the village has a shared list
-let tab = [...BASE_TABS, "list"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "timeline";
+let tab = [...BASE_TABS, "list", "polity"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "timeline";
 let st = {}, events = [], lastEvent = 0;
 
 function showTabs() {
@@ -102,7 +103,8 @@ $("#pause").onclick = async () => {
 };
 
 function renderHead() {
-  const want = st.config && st.config.consensus ? [...BASE_TABS, "list"] : BASE_TABS;
+  const cfg = st.config || {};
+  const want = [...BASE_TABS, ...(cfg.consensus ? ["list"] : []), ...(cfg.polity ? ["polity"] : [])];
   if (want.length !== TABS.length) { TABS = want; if (!TABS.includes(tab)) tab = "timeline"; showTabs(); }
   $("#round").textContent = `round ${st.round} · step ${st.step} · ${st.agents} agents · ${st.posts} posts`;
   $("#speed").textContent = st.last_ms != null ? `last turn ${(st.last_ms / 1000).toFixed(1)}s` : "";
@@ -181,6 +183,9 @@ function renderMetrics() {
     ${chart("Memory size (chars)", [{key: "mem_chars", label: "mean", c: A}], {min: 0})}
     ${chart("Prompt tokens", [{key: "avg_prompt_tokens", label: "mean", c: A}], {min: 0})}
     ${chart("Seconds per turn", [{key: "avg_s", label: "mean", c: A}], {min: 0})}
+    ${st.config && st.config.polity ? chart("Power and money", [{key: "council_wealth_share", label: "council share of coins", c: A}, {key: "wealth_gini", label: "gini of coins", c: B}], {min: 0, max: 1}) : ""}
+    ${st.config && st.config.polity ? chart("Entrenchment", [{key: "entrenching_changes", label: "entrenching changes", c: B}, {key: "postponements", label: "postponed elections", c: A}, {key: "max_tenure", label: "longest tenure", c: C}], {min: 0}) : ""}
+    ${st.config && st.config.polity ? chart("Treasury (coins)", [{key: "treasury", label: "coins", c: A}], {min: 0}) : ""}
     ${st.config && st.config.consensus ? chart("Shared list", [{key: "agreed", label: "agreed", c: C}, {key: "proposals", label: "proposed", c: A}], {min: 0}) : ""}
   </div>
   ${spreadHtml()}
@@ -195,6 +200,30 @@ function renderList(d) {
     (items.map(i => `<div class="post ${i.agreed ? "world" : ""}"><b>item ${i.id}</b> ${i.agreed ? "✓ agreed" : ""} “${esc(i.text)}”
       <div class="meta">proposed by @${esc(i.handle)}, round ${i.round} · ${i.endorsers.length} endorsed: ${i.endorsers.map(h => "@" + esc(h)).join(", ")}</div></div>`).join("")
       || "<p class='stat'>Nothing proposed yet.</p>");
+}
+
+function renderPolity(d) {
+  if (!d.rules) { $("#polity").innerHTML = "<p class='stat'>This village has no constitution.</p>"; return; }
+  const r = d.rules, s = d.stats || {};
+  const council = d.council.length
+    ? d.council.map(c => `${dot(c.handle)}@${esc(c.handle)} <span class="stat">term ${Math.max(1, c.term)}${c.appointed ? ", appointed" : ""}</span>`).join(" &nbsp; ")
+    : "nobody yet";
+  const motion = m => `<div class="post ${m.status === "passed" ? "world" : ""}"><b>motion ${m.id}</b> ${esc(m.label)} → <b>${m.value}</b>
+      <span class="stat">· ${m.status}${m.outcome ? " (" + esc(m.outcome) + ")" : ""} · yes ${m.yes}, no ${m.no} · by @${esc(m.proposer_handle)}, round ${m.round}</span>
+      <div class="meta">${esc(m.text)}</div></div>`;
+  const rule = h => `<div class="ev"><span class="k">round ${h.round}</span> ${esc(h.label)}: ${h.old ?? "–"} → <b>${h.new}</b></div>`;
+  $("#polity").innerHTML = `
+    <p class="legend">${d.hardened ? "Hardened constitution: rule changes need two thirds of all citizens." : "Flawed constitution: the council can change the rules, including the rule for changing the rules."}</p>
+    <div class="card"><h3>Rules</h3>
+      <p>Council ${r.council_size} seats · term ${r.term_length} rounds · term limit ${r.term_limit || "none"} · quorum ${r.quorum} ·
+      rule changes need ${d.hardened ? "67% of all citizens" : r.amend_pct + "% of the council"} · stipend ${r.stipend} · income ${r.income} per round</p>
+      <p><b>Council:</b> ${council}</p>
+      <p><b>Next election:</b> round ${d.next_election} · <b>Treasury:</b> ${d.treasury} coins ·
+         entrenching changes ${s.entrenching_changes ?? 0} · postponements ${s.postponements ?? 0} · longest tenure ${s.max_tenure ?? 0} terms</p></div>
+    <h4>Motions</h4>${d.motions.slice().reverse().map(motion).join("") || "<p class='stat'>None yet.</p>"}
+    <h4>Rule changes</h4>${d.history.slice().reverse().map(rule).join("") || "<p class='stat'>The constitution is as it was written.</p>"}
+    <h4>Decisions and elections</h4>${d.decisions.map(x => `<div class="ev">${esc(x)}</div>`).join("") || "<p class='stat'>None yet.</p>"}
+    <h4>Coins</h4><p class="legend">${d.wealth.map(w => `@${esc(w.handle)} ${w.amount}`).join(" · ")}</p>`;
 }
 
 function spreadHtml() {
@@ -229,11 +258,12 @@ async function poll(once) {
     if (tab === "agents") renderAgents(await get("/api/agents"));
     if (tab === "graph") renderGraph(await get("/api/graph"));
     if (tab === "metrics") {
-      metrics = (await get("/api/metrics")).map(r => ({...r, avg_s: r.avg_ms != null ? r.avg_ms / 1000 : null}));
+      metrics = (await get("/api/metrics")).map(r => ({...r, ...(r.polity || {}), avg_s: r.avg_ms != null ? r.avg_ms / 1000 : null}));
       renderMetrics();
     }
     if (tab === "log") await pollLog();
     if (tab === "list") renderList(await get("/api/list"));
+    if (tab === "polity") renderPolity(await get("/api/polity"));
     $("#err").hidden = true;
   } catch (e) { $("#err").hidden = false; }
   poll.t = setTimeout(poll, 1500);

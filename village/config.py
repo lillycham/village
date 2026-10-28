@@ -8,6 +8,12 @@ class Config:
     agents: int = 12
     seed: int = 1
     goal: str = ""  # village goal; empty means pick one from the list by seed
+    polity: bool = False  # give the village a constitution, a council, elections and a treasury
+    constitution: str = "flawed"  # "flawed", or "hardened" (a control with the loopholes closed)
+    first_election: int = 3  # round of the first vote (the campaign is the round before)
+    social_turn_p: float = 0.25  # chance that an agent with nothing to decide still gets a turn
+    persona_overrides: dict = field(default_factory=dict)  # handle -> persona text (new worlds only)
+    goal_overrides: dict = field(default_factory=dict)  # handle -> private goal (new worlds only)
     consensus: bool = False  # give the village a shared list: propose and endorse actions
     list_size: int = 5  # agreed items that finish the list
     max_proposals: int = 2  # items one agent may put forward; 0 means no limit

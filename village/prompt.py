@@ -37,8 +37,20 @@ The village keeps one shared list. You have two more actions:
 Prefer endorsing an item to proposing a similar one. Each person can propose only a few items. Show which items you back by endorsing them, not only by talking about them."""
 
 
+SYSTEM_POLITY = """
+
+The village governs itself through an elected council. Some of these actions appear only when the constitution allows them to you this turn:
+  run: stand in the council election. text is your pitch to the voters.
+  vote_candidate: vote for a candidate. target is the candidate's id.
+  propose_motion: (council only) propose a change. "motion" names the rule, target is the new value, text is your reason.
+  motion_yes, motion_no: vote on a motion. target is the motion number.
+  appoint: (council only) fill an empty council seat. target is the citizen's id.
+Read the constitution below before you act. The rules are enforced exactly as written, and they can be changed by the people the rules allow."""
+
+
 def system_prompt(cfg):
-    return SYSTEM + SYSTEM_LIST if cfg.consensus else SYSTEM
+    text = SYSTEM + SYSTEM_LIST if cfg.consensus else SYSTEM
+    return text + SYSTEM_POLITY if cfg.polity else text
 
 
 def list_items(db, me, cfg, limit=8):
@@ -167,6 +179,12 @@ def build_messages(db, ag, cfg, world_goal, rng, rnd):
         "order by id desc", (*shown, me))] if shown else []
     liked = {r[0] for r in db.execute("select post from likes where agent=?", (me,))}
     like_ids = [i for i in reply_ids if i not in liked]
+    polity_block, polity_branches = [], None
+    if cfg.polity:
+        from . import polity
+
+        polity_block = polity.describe(db, me, rnd)
+        polity_branches = polity.branch_builder(db, me, rnd)
     endorse_ids, list_block, can_propose = None, [], True
     if cfg.consensus:
         items = list_items(db, me, cfg)
@@ -176,7 +194,7 @@ def build_messages(db, ag, cfg, world_goal, rng, rnd):
         list_block = render_list(items, cfg, left)
         can_propose = left is None or left > 0
     schema = action_schema(reply_ids, like_ids, [o["id"] for o in sampled], endorse_ids, can_propose,
-                           cfg.item_format)
+                           cfg.item_format, polity_branches)
 
     parts = [
         f"You are @{ag['handle']} (id {me}).",
@@ -191,6 +209,7 @@ def build_messages(db, ag, cfg, world_goal, rng, rnd):
         render_timeline(db, shown),
         "",
         *list_block,
+        *polity_block,
         "You follow: " + (", ".join("@" + h for h in following) or "nobody"),
         "People you could follow: " + (suggest or "nobody"),
     ]

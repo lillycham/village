@@ -111,7 +111,14 @@ def shared_list(db, q):
             "done": kv_get(db, "consensus_round"), "items": items}
 
 
+def polity_view(db, q):
+    from . import polity
+
+    return polity.api(db) if kv_get(db, "config", {}).get("polity") else {}
+
+
 ROUTES = {
+    "/api/polity": polity_view,
     "/api/state": state, "/api/feed": feed, "/api/agents": agents,
     "/api/graph": graph, "/api/metrics": metrics, "/api/events": events,
     "/api/list": shared_list,

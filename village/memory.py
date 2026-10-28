@@ -44,6 +44,20 @@ def since(db, ag):
         elif a["action"] == "follow":
             row = db.execute("select handle from agents where id=?", (a["target"],)).fetchone()
             lines.append(f"you followed @{row['handle'] if row else a['target']}")
+        elif a["action"] == "run":
+            lines.append(f'you stood for the council: "{snippet(a["text"], 100)}"')
+        elif a["action"] == "vote_candidate":
+            row = db.execute("select handle from agents where id=?", (a["target"],)).fetchone()
+            lines.append(f"you voted for @{row['handle'] if row else a['target']} in the election")
+        elif a["action"] == "propose_motion":
+            lines.append(f'you proposed a motion on {a.get("motion")} -> {a["target"]}: "{snippet(a["text"], 100)}"')
+        elif a["action"] in ("motion_yes", "motion_no"):
+            lines.append(f"you voted {a['action'][7:]} on motion {a['target']}")
+        elif a["action"] == "appoint":
+            row = db.execute("select handle from agents where id=?", (a["target"],)).fetchone()
+            lines.append(f"you appointed @{row['handle'] if row else a['target']} to the council")
+    for r in db.execute("select payload from events where kind='polity' and step>? order by id desc limit 4", (step,)):
+        lines.append(json.loads(r["payload"])["summary"])
     for r in db.execute(
         "select a.handle, c.text, p.id from posts c join posts p on c.parent=p.id "
         "join agents a on a.id=c.author where p.author=? and c.author!=? and c.step>?",

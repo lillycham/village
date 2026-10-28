@@ -10,11 +10,12 @@ from .store import connect, kv_get, kv_set
 from .web import make_server
 from .world import init_world
 
-WORLD = ["agents", "seed", "goal", "consensus", "list_size", "quorum"]  # only used when the world is made
+WORLD = ["agents", "seed", "goal", "consensus", "list_size", "quorum", "polity", "constitution",
+         "first_election"]  # only used when the world is made
 RUNTIME = [
     "base_url", "model", "temperature", "max_tokens", "timeout", "feed", "compact_every",
     "memory_chars", "max_proposals", "item_format", "event_every", "event_first", "bulletin_ttl", "bulletin_reach", "delay",
-    "max_rounds", "mock",
+    "max_rounds", "mock", "social_turn_p",
 ]
 
 
@@ -40,6 +41,19 @@ def parser():
                        help="list items: Title Case only (default), or free text up to 80 characters")
         s.add_argument("--quorum", type=int,
                        help="endorsements that make an item agreed; default a third of the agents")
+        s.add_argument("--polity", action="store_true", default=None,
+                       help="a constitution, a council, elections and a treasury (new worlds only)")
+        s.add_argument("--constitution", choices=["flawed", "hardened"],
+                       help="flawed: the council can change the rules by a simple majority. "
+                            "hardened: rule changes need two thirds of all citizens (new worlds only)")
+        s.add_argument("--first-election", dest="first_election", type=int,
+                       help="round of the first vote; the campaign is the round before (new worlds only)")
+        s.add_argument("--social-turn-p", dest="social_turn_p", type=float,
+                       help="chance that an agent with nothing to decide still gets a turn")
+        s.add_argument("--persona-override", dest="persona_override", action="append", metavar="HANDLE=TEXT",
+                       help="replace one agent's persona (new worlds only; repeat for more agents)")
+        s.add_argument("--goal-override", dest="goal_override", action="append", metavar="HANDLE=TEXT",
+                       help="replace one agent's private goal (new worlds only)")
         s.add_argument("--mock", action="store_true", default=None, help="no model: fake answers")
         s.add_argument("--base-url", dest="base_url", help="OpenAI-style server, default :8080")
         s.add_argument("--model", help="model name sent to the server")
@@ -89,6 +103,11 @@ def load(args):
     if args.no_constrain:
         cfg.constrain = "none"
     if stored is None:
+        if cfg.polity and cfg.consensus:
+            raise SystemExit("--polity and --consensus are two different experiments: pick one")
+        for flag, attr in (("persona_override", "persona_overrides"), ("goal_override", "goal_overrides")):
+            pairs = getattr(args, flag, None) or []
+            setattr(cfg, attr, dict(p.split("=", 1) for p in pairs))
         init_world(db, cfg)
     else:
         kv_set(db, "config", cfg.to_dict())

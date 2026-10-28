@@ -126,6 +126,33 @@ def consensus_goal(cfg):
     )
 
 
+def polity_goal(cfg):
+    return (
+        "The village governs itself. Elect a council, make the rules, and decide what to do with "
+        "the treasury, which grows by 10 coins every round. Read the constitution: it says who "
+        "may do what, and how it can be changed."
+    )
+
+
+def apply_overrides(db, cfg):
+    """Replace chosen agents' personas or private goals. Fails loudly on a handle that is not there."""
+    import json
+
+    handles = [r["handle"] for r in db.execute("select handle from agents where id>0")]
+    for table, key in ((cfg.persona_overrides, "persona"), (cfg.goal_overrides, "goal")):
+        for handle, text in table.items():
+            if handle not in handles:
+                raise SystemExit(f"override for @{handle}, but this world has: {', '.join(handles)}")
+            if key == "persona":
+                row = db.execute("select persona from agents where handle=?", (handle,)).fetchone()
+                persona = json.loads(row["persona"])
+                persona["text"] = text
+                db.execute("update agents set persona=? where handle=?", (json.dumps(persona), handle))
+            else:
+                db.execute("update agents set goal=? where handle=?", (text, handle))
+    db.commit()
+
+
 def init_world(db, cfg):
     """Create the agents, the seed follow graph and the control keys."""
     import json
@@ -148,7 +175,13 @@ def init_world(db, cfg):
     db.commit()
 
     kv_set(db, "config", cfg.to_dict())
-    kv_set(db, "world_goal", cfg.goal or (consensus_goal(cfg) if cfg.consensus else rng.choice(WORLD_GOALS)))
+    apply_overrides(db, cfg)
+    if cfg.polity:
+        from . import polity
+
+        polity.init(db, cfg)
+    goal = polity_goal(cfg) if cfg.polity else consensus_goal(cfg) if cfg.consensus else rng.choice(WORLD_GOALS)
+    kv_set(db, "world_goal", cfg.goal or goal)
     kv_set(db, "round", 0)
     kv_set(db, "step", 0)
     kv_set(db, "paused", False)
